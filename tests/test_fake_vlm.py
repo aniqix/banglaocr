@@ -1,7 +1,12 @@
-"""Exercise the vision-model path (prompting-independent) with a fake engine: parsing, merging, validation, outputs."""
-import json, os, sys, shutil
+"""Exercise the vision-model path with a fake engine (no API key needed): parsing, merging, validation, outputs.
+
+Run:  python tests/test_fake_vlm.py
+"""
+import json, os, sys, tempfile, shutil
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from banglaocr import run as R, engines as E
+import pymupdf
+from banglaocr import run as R
+
 
 class Fake:
     name = "claude"; model = "fake"
@@ -18,14 +23,43 @@ class Fake:
           {"kind": "continuation", "text": "বাকি অংশ"}]
         return {"items": items}
 
-R.E.make = lambda name, model=None: Fake()
-pdf = "/mnt/user-data/uploads/hm_split.pdf"
-shutil.rmtree("/tmp/o3", ignore_errors=True)
-doc = R.run(pdf, "/tmp/o3", engine="claude", pages="1", workers=1, log=lambda *a: None)
-codes = sorted({i["code"] for i in doc["issues"]})
-print(codes)
-need = {"tile_failed", "tile_empty", "uncertain", "uncertain_span", "options_missing", "latex_syntax", "number_gap", "answer_invalid", "answer_key_mismatch"}
-assert need <= set(codes), need - set(codes)
-assert os.path.exists(os.path.join("/tmp/o3", doc["job"]["id"], "review.html"))
-assert pdf.split("/")[-1].replace(".pdf", "") not in json.dumps(doc["job"]), "file name leaked into output"
-print("OK", len(doc["items"]), "items")
+
+def make_pdf(path):
+    """A tall page of dense 'text' blocks separated by gaps, so the layout makes several tiles that all contain ink."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    y = 40
+    while y < 800:
+        for k in range(6):
+            page.insert_text((40, y + k * 11), "x" * 95, fontsize=9)
+        y += 6 * 11 + 26
+    doc.save(path)
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="banglaocr-test-")
+    try:
+        pdf = os.path.join(tmp, "Secret_Book_Name.pdf")
+        make_pdf(pdf)
+        R.E.make = lambda name, model=None: Fake()
+        seen = []
+        doc = R.run(pdf, os.path.join(tmp, "out"), engine="claude", pages="1", workers=1, max_tile=300,
+                    log=lambda *a: None, progress=lambda *a: seen.append(a[0]))
+        codes = sorted({i["code"] for i in doc["issues"]})
+        print("regions:", len(doc["regions"]), "issue codes:", codes)
+        need = {"tile_failed", "tile_empty", "uncertain", "uncertain_span", "options_missing", "latex_syntax",
+                "number_gap", "answer_invalid", "answer_key_mismatch"}
+        assert need <= set(codes), need - set(codes)
+        job_dir = os.path.join(tmp, "out", doc["job"]["id"])
+        for f in ("result.json", "result.md", "issues.csv", "review.html"):
+            assert os.path.exists(os.path.join(job_dir, f)), f
+        assert "Secret_Book_Name" not in json.dumps(doc, ensure_ascii=False), "file name leaked into output"
+        assert all("\\" not in (i.get("crop") or "") for i in doc["issues"]), "crop paths must use /"
+        assert seen[-1] == "done" and "reading" in seen, seen
+        print("OK")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,6 @@
 import hashlib, json, os, re, time, datetime, concurrent.futures as cf
-import cv2, fitz, numpy as np
+import cv2, numpy as np
+import pymupdf as fitz
 from . import pages as P, textlayer as T, engines as E, structure, validate as V, report
 
 VERSION = "0.1"
@@ -28,9 +29,10 @@ def _crop_norm(tile_img, bbox, margin=14):
     return tile_img[max(0, int(y0 * h) - margin):min(h, int(y1 * h) + margin), max(0, int(x0 * w) - margin):min(w, int(x1 * w) + margin)]
 
 
-def prepare(doc, page_ids, columns, max_tile, out, fonts, text_kind, log):
+def prepare(doc, page_ids, columns, max_tile, out, fonts, text_kind, log, progress=None):
     tiles, page_meta = [], []
-    for pi in page_ids:
+    for k, pi in enumerate(page_ids):
+        if progress: progress("preparing", k, len(page_ids))
         page = doc[pi]
         lines = T.lines(page, fonts) if text_kind != "none" else []
         born_digital = len("".join(l["text"] for l in lines)) > 60
@@ -56,18 +58,20 @@ def prepare(doc, page_ids, columns, max_tile, out, fonts, text_kind, log):
             hard = r["tile"] > 0 and key in prev and y0 < prev[key]
             prev[key] = y1
             tiles.append({"id": tid, "page": pi + 1, "col": r["col"], "tile": r["tile"], "kind": r["kind"], "box": [x0, y0, x1, y1],
-                          "crop": os.path.relpath(path, out), "hint": hint, "unknown_glyphs": unk, "ink": ink, "hard_cut": hard, "_img": tile})
+                          "crop": os.path.relpath(path, out).replace(os.sep, "/"), "hint": hint, "unknown_glyphs": unk, "ink": ink, "hard_cut": hard,
+                          "_path": path, "_size": [int(tile.shape[1]), int(tile.shape[0])]})
     return tiles, page_meta
 
 
 def estimate(tiles):
-    px = sum(min(t["_img"].shape[0] * t["_img"].shape[1], 1568 * 1568) for t in tiles)
+    px = sum(min(t["_size"][0] * t["_size"][1], 1568 * 1568) for t in tiles)
     return {"regions": len(tiles), "approx_input_image_tokens": int(px / 750), "assumed_output_tokens": len(tiles) * 1500}
 
 
 def read_tile(eng, t, name, model, cache_dir, use_hint):
     hint = t["hint"] if use_hint else ""
-    h = hashlib.sha1(cv2.imencode(".png", t["_img"])[1].tobytes() + f"{name}|{model}|{hint}|{E.SCHEMA}".encode()).hexdigest()[:20]
+    png = open(t["_path"], "rb").read()
+    h = hashlib.sha1(png + f"{name}|{model}|{hint}|{E.SCHEMA}".encode()).hexdigest()[:20]
     cp = os.path.join(cache_dir, h + ".json")
     if os.path.exists(cp):
         return json.load(open(cp, encoding="utf-8")), True
@@ -78,16 +82,17 @@ def read_tile(eng, t, name, model, cache_dir, use_hint):
             it["uncertain_reason"] = "read from the PDF text layer only: formulas, symbols drawn as images and option letters are not captured"
             if t["unknown_glyphs"]: it["unknown_glyphs"] = t["unknown_glyphs"]
     else:
-        res = eng.read(t["_img"], hint, t["kind"])
+        res = eng.read(cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR), hint, t["kind"])
     json.dump(res, open(cp, "w", encoding="utf-8"), ensure_ascii=False)
     return res, False
 
 
 def run(pdf, out_root="out", engine="auto", model=None, tag=None, pages=None, workers=4, columns="auto",
-        max_tile=1300, use_hint=True, dry_run=False, log=print):
+        max_tile=1300, use_hint=True, dry_run=False, log=print, job=None, progress=None):
+    """progress(stage, done, total) is called as work advances (stage: preparing | reading | writing | done)."""
     raw = open(pdf, "rb").read()
     sha = hashlib.sha256(raw).hexdigest()[:12]
-    job = f"job-{datetime.datetime.now():%Y%m%d-%H%M%S}-{sha[:6]}"       # never derived from the file name
+    job = job or f"job-{datetime.datetime.now():%Y%m%d-%H%M%S}-{sha[:6]}"       # never derived from the file name
     out = os.path.join(out_root, job)
     for d in ("tiles", "crops", "figures"): os.makedirs(os.path.join(out, d), exist_ok=True)
     cache_dir = os.path.join(out_root, "_cache"); os.makedirs(cache_dir, exist_ok=True)
@@ -96,11 +101,12 @@ def run(pdf, out_root="out", engine="auto", model=None, tag=None, pages=None, wo
     fonts = T.classify_fonts(doc, ids[:6]) if ids else {}
     text_kind = T.doc_text_kind(doc, fonts) if ids else "none"
     log(f"{len(doc)} pages in file, processing {len(ids)}; text layer: {text_kind}")
-    tiles, page_meta = prepare(doc, ids, columns, max_tile, out, fonts, text_kind, log)
+    tiles, page_meta = prepare(doc, ids, columns, max_tile, out, fonts, text_kind, log, progress)
     est = estimate(tiles)
     if engine == "auto":
         engine = E.pick_auto() or ("text" if text_kind != "none" else "tesseract")
         log(f"engine auto -> {engine}")
+    if progress: progress("reading", 0, len(tiles))
     if dry_run:
         log(json.dumps(est)); return {"job": job, "estimate": est, "regions": len(tiles)}
     eng = None if engine == "text" else E.make(engine, model)
@@ -114,6 +120,7 @@ def run(pdf, out_root="out", engine="auto", model=None, tag=None, pages=None, wo
     with cf.ThreadPoolExecutor(max_workers=workers if engine in ("claude", "gemini") else 1) as ex:
         for k, (tid, res, err) in enumerate(ex.map(work, tiles), 1):
             results[tid] = (res, err)
+            if progress: progress("reading", k, len(tiles))
             log(f"[{k}/{len(tiles)}] {tid}: " + (f"FAILED {err}" if err else f"{len(res[0].get('items', []))} items{' (cached)' if res[1] else ''}"))
 
     items, counters = [], {}
@@ -148,26 +155,30 @@ def run(pdf, out_root="out", engine="auto", model=None, tag=None, pages=None, wo
     for it in merged:
         key = (it["page"], it["column"]); counters[key] = counters.get(key, 0) + 1
         it["id"] = f"p{it['page']:03d}-c{it['column']}-{counters[key]:02d}"
-    tiles_pub = [{k: v for k, v in t.items() if k not in ("_img",)} for t in tiles]
+    tiles_pub = [{k: v for k, v in t.items() if not k.startswith("_")} for t in tiles]
     issues = V.validate(merged, tiles_pub, hints_ok=(engine in ("claude", "gemini")))
-    imgs = {t["id"]: t["_img"] for t in tiles}
+    paths = {t["id"]: t["_path"] for t in tiles}
     byid = {i["id"]: i for i in issues}
     for it in merged:
-        tile_img = imgs[it["tile_id"]]
+        tile_img = None
+        need = (it.get("issue_ids") and _valid_bbox(it.get("bbox"))) or (isinstance(it.get("figure"), dict) and _valid_bbox(it["figure"].get("bbox")))
+        if need: tile_img = cv2.imread(paths[it["tile_id"]])
         if it.get("issue_ids") and _valid_bbox(it.get("bbox")):
             cp = os.path.join(out, "crops", it["id"] + ".png"); cv2.imwrite(cp, _crop_norm(tile_img, it["bbox"]))
-            it["crop"] = os.path.relpath(cp, out)
+            it["crop"] = os.path.relpath(cp, out).replace(os.sep, "/")
             for iid in it["issue_ids"]: byid[iid]["crop"] = it["crop"]
         fig = it.get("figure")
         if isinstance(fig, dict) and _valid_bbox(fig.get("bbox")):
             fp = os.path.join(out, "figures", it["id"] + ".png"); cv2.imwrite(fp, _crop_norm(tile_img, fig["bbox"], 6))
-            fig["path"] = os.path.relpath(fp, out)
+            fig["path"] = os.path.relpath(fp, out).replace(os.sep, "/")
         it.pop("_tile", None)
     doc_out = {"job": {"id": job, "tag": tag, "created": datetime.datetime.now().isoformat(timespec="seconds"), "tool": f"banglaocr {VERSION}",
                        "engine": engine, "model": mname, "pages": len(ids), "source_sha256_12": sha, "text_layer": text_kind,
                        "settings": {"columns": columns, "max_tile_px": max_tile, "text_layer_hint": use_hint}},
                "pages": page_meta, "regions": tiles_pub, "items": merged, "issues": issues}
+    if progress: progress("writing", 0, 1)
     report.write_all(doc_out, out)
+    if progress: progress("done", 1, 1)
     sev = lambda s: sum(i["severity"] == s for i in issues)
     log(f"\nDone: {len(merged)} items, {sev('error')} errors, {sev('warning')} warnings, {sev('info')} info\nOutput: {out}\nOpen {os.path.join(out, 'review.html')} to review flagged items.")
     return doc_out

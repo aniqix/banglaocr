@@ -6,7 +6,7 @@ def doctor(a):
     def line(good, msg):
         nonlocal ok; ok &= good; print(("  OK   " if good else "  FAIL ") + msg)
     print("Environment")
-    for mod in ("fitz", "cv2", "numpy", "pytesseract", "anthropic"):
+    for mod in ("pymupdf", "cv2", "numpy", "pytesseract", "anthropic"):
         try: __import__(mod); line(True, f"python module {mod}")
         except Exception as e: line(mod in ("pytesseract", "anthropic"), f"python module {mod} missing ({e.__class__.__name__}) -> pip install -r requirements.txt")
     t = shutil.which("tesseract"); print(("  OK   " if t else "  --   ") + ("tesseract: " + t if t else "tesseract not installed (only needed for --engine tesseract)"))
@@ -40,7 +40,11 @@ def main():
     r.add_argument("--no-hint", action="store_true", help="do not give the PDF text layer to the vision model")
     r.add_argument("--dry-run", action="store_true", help="only split pages and print a size/cost estimate")
     d = sub.add_parser("doctor", help="check the setup and test the API key"); d.add_argument("--engine", default="auto"); d.add_argument("--model")
+    w = sub.add_parser("web", help="start the password-protected web app (needs BANGLAOCR_PASSWORD)")
+    w.add_argument("--host", default="127.0.0.1"); w.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
     a = ap.parse_args()
     if a.cmd == "doctor": doctor(a)
+    if a.cmd == "web":
+        from .web import serve; serve(a.host, a.port); return
     from .run import run
     run(a.pdf, a.out, a.engine, a.model, a.tag, a.pages, a.workers, a.columns, a.max_tile, not a.no_hint, a.dry_run)

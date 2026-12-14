@@ -1,6 +1,6 @@
 """Read the PDF's own text layer (when there is one), font-aware, converting legacy Bijoy."""
 import collections
-import fitz
+import pymupdf as fitz
 from .bijoy import convert, looks_legacy
 
 BANGLA = range(0x0980, 0x09FF)

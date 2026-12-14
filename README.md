@@ -4,16 +4,62 @@ Scanned (or legacy-font) Bangla question-bank PDF -> `result.json` + `result.md`
 Anything it cannot read confidently is **kept as best-guess text, marked uncertain, and listed in the issues list with a cropped image of the exact spot.**
 Output folders are named `job-<date>-<time>-<hash>`; the PDF's file name is never used (use `--tag` for your own label).
 
-## Setup (CachyOS / Linux)
+## Setup
+
+Windows (PowerShell):
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:ANTHROPIC_API_KEY = "sk-ant-..."      # or: $env:GEMINI_API_KEY = "..."
+python ocr.py doctor                       # checks setup AND makes one tiny live API call
+```
+
+Linux (CachyOS):
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...        # or: export GEMINI_API_KEY=...
-python ocr.py doctor                       # checks setup AND makes one tiny live API call
+python ocr.py doctor
 ```
 Offline fallback only: `sudo pacman -S tesseract tesseract-data-ben` (and `export TESSDATA_PREFIX=/usr/share/tessdata` if needed).
 
-## Use
+Without an API key only PDFs with a text layer (e.g. old Bijoy/SutonnyMJ PDFs) can be read, and every item is flagged.
+Image-only scans need Claude or Gemini.
+
+## Web app (password-protected, for one person)
+```powershell
+$env:BANGLAOCR_PASSWORD = "a-long-password-only-you-know"
+python ocr.py web                          # http://127.0.0.1:8000
+```
+Upload a PDF, pick pages / engine, watch progress, then open the review page or download everything as a zip.
+Jobs run one at a time in the background; if the server restarts, unfinished jobs resume (finished regions come from the cache).
+"Run again" re-reads a job cheaply for the same reason. "Estimate only" splits the pages and reports the size without calling any API.
+Data lives in `./data` (override with `BANGLAOCR_DATA`). The uploaded file name is never stored.
+
+### Put it online
+The repo has a `Dockerfile` that runs the web app on port 7860. Any Docker host works; the simplest free one is **Hugging Face Spaces**:
+1. Create a new Space, choose **Docker** (blank), and set it to **Private** (then only your Hugging Face login can even reach it; the app password is a second lock).
+2. Push this repo's files to the Space (or link the GitHub repo). The Space's `README.md` needs this header at the top:
+   ```yaml
+   ---
+   title: banglaocr
+   sdk: docker
+   app_port: 7860
+   ---
+   ```
+3. In the Space's **Settings → Variables and secrets**, add secrets `BANGLAOCR_PASSWORD` and `ANTHROPIC_API_KEY` (or `GEMINI_API_KEY`).
+
+Free Spaces have no permanent disk: results disappear when the Space restarts or sleeps, so download the zip when a job finishes
+(or attach persistent storage / use a small VPS with `docker run -p 80:7860 -v /srv/banglaocr:/data -e BANGLAOCR_PASSWORD=... -e ANTHROPIC_API_KEY=... <image>`).
+Never commit the password or API key to the repo.
+
+## Tests
+```powershell
+python tests/test_fake_vlm.py              # fake vision model, no API key needed
+```
+
+## CLI use
 ```bash
 python ocr.py run book.pdf --dry-run                 # splits pages, prints size estimate, calls nothing
 python ocr.py run book.pdf --pages 1-3 --tag math1   # try 3 pages first

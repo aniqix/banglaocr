@@ -1,5 +1,6 @@
 """Render pages, clean up photos, split into bands / columns / tiles at whitespace."""
-import cv2, numpy as np, fitz
+import cv2, numpy as np
+import pymupdf as fitz
 
 
 def render_page(page, target_long=3000):

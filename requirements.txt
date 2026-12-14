@@ -3,3 +3,6 @@ opencv-python-headless
 numpy
 anthropic
 pytesseract
+fastapi
+uvicorn
+python-multipart
