@@ -111,6 +111,25 @@ class Claude:
         return "".join(b.text for b in r.content if b.type == "text").strip()
 
 
+def _gemini_error(code, detail, key):
+    """Short, human message for a Gemini HTTP error instead of a cut-off JSON dump."""
+    try:
+        e = json.loads(detail).get("error", {})
+        msg, reasons = e.get("message", ""), [d.get("reason") for d in e.get("details", []) if d.get("reason")]
+    except Exception:
+        msg, reasons = detail[:200], []
+    out = f"Gemini refused the request (HTTP {code}: {msg}{' / ' + ', '.join(reasons) if reasons else ''})."
+    if code in (401, 403) or "API_KEY" in " ".join(reasons) or "API key" in msg:
+        if key and not key.startswith("AIza"):
+            out += (" Your key does not look like a Gemini API key from Google AI Studio (those start with 'AIza'). "
+                    "Create one at https://aistudio.google.com/apikey and set GEMINI_API_KEY to it.")
+        else:
+            out += " Check GEMINI_API_KEY (create or re-copy it at https://aistudio.google.com/apikey); the Gemini API may also be unavailable for this account or region."
+    elif code == 404:
+        out += " The model name may be wrong: run 'ocr.py doctor --engine gemini' to see the models your key can use, then pass --model."
+    return out
+
+
 class Gemini:
     """Google Gemini via REST. model: an exact name, or 'auto' (newest Flash) / 'auto-pro' (newest Pro) picked from the key's model list."""
     name = "gemini"
@@ -148,8 +167,8 @@ class Gemini:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"x-goog-api-key": self.key}), timeout=60) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")[:400]
-            if e.code in (400, 401, 403): raise FatalEngineError(f"Gemini rejected the API key (HTTP {e.code}): {detail}. Check GEMINI_API_KEY.") from e
+            detail = e.read().decode("utf-8", "replace")
+            if e.code in (400, 401, 403, 404): raise FatalEngineError(_gemini_error(e.code, detail, self.key)) from e
             raise
 
     def _post(self, parts):
@@ -179,7 +198,7 @@ class Gemini:
                     if waited > 900: raise RuntimeError(f"Gemini kept rate-limiting for 15 minutes: {detail[:200]}")
                     time.sleep(delay); continue
                 if e.code in (400, 401, 403, 404):
-                    raise FatalEngineError(f"Gemini rejected the request (HTTP {e.code}): {detail[:400]}. Check GEMINI_API_KEY and --model.") from e
+                    raise FatalEngineError(_gemini_error(e.code, detail, self.key)) from e
                 if attempt >= 5: raise RuntimeError(f"Gemini HTTP {e.code}: {detail[:300]}") from e
                 time.sleep(2 ** attempt)
             except (FatalEngineError, QuotaExhausted): raise
