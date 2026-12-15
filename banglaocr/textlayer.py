@@ -5,9 +5,20 @@ from .bijoy import convert, looks_legacy
 
 BANGLA = range(0x0980, 0x09FF)
 # Symbol-font private-use glyphs (U+F0xx) that appear for math/Greek in many Bangladeshi PDFs
-PUA = {0x2d: "−", 0x2b: "+", 0x3d: "=", 0xb0: "°", 0xb1: "±", 0xb4: "×", 0xae: "→", 0xac: "←", 0xd7: "⋅", 0xb7: "·", 0xa5: "∞",
-       0x61: "α", 0x62: "β", 0x67: "γ", 0x64: "δ", 0x65: "ε", 0x71: "θ", 0x6c: "λ", 0x6d: "μ", 0x70: "π", 0x72: "ρ", 0x73: "σ",
-       0x74: "τ", 0x66: "φ", 0x77: "ω", 0x44: "Δ", 0x46: "Φ", 0x57: "Ω", 0x53: "Σ", 0x7b: "{", 0x7d: "}", 0x28: "(", 0x29: ")", 0x5b: "[", 0x5d: "]"}
+# Adobe Symbol font encoding (also used via the U+F0xx private-use range) -> Unicode
+_GREEK = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+                  "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖαβχδεφγηιϕκλμνοπθρστυϖωξψζ"))
+PUA = {ord(k): v for k, v in _GREEK.items()}
+PUA.update({0x22: "∀", 0x24: "∃", 0x27: "∋", 0x2a: "∗", 0x2b: "+", 0x2d: "−", 0x3d: "=", 0x40: "≅", 0x5c: "∴", 0x5e: "⊥", 0x7c: "|", 0x7e: "∼",
+    0x28: "(", 0x29: ")", 0x5b: "[", 0x5d: "]", 0x7b: "{", 0x7d: "}", 0x2c: ",", 0x2e: ".", 0x2f: "/", 0x3a: ":", 0x3b: ";", 0x3c: "<", 0x3e: ">",
+    0xa1: "ϒ", 0xa2: "′", 0xa3: "≤", 0xa4: "⁄", 0xa5: "∞", 0xa6: "ƒ", 0xab: "↔", 0xac: "←", 0xad: "↑", 0xae: "→", 0xaf: "↓",
+    0xb0: "°", 0xb1: "±", 0xb2: "″", 0xb3: "≥", 0xb4: "×", 0xb5: "∝", 0xb6: "∂", 0xb7: "·", 0xb8: "÷", 0xb9: "≠", 0xba: "≡", 0xbb: "≈",
+    0xbc: "…", 0xbd: "|", 0xbe: "—", 0xc0: "ℵ", 0xc4: "⊗", 0xc5: "⊕", 0xc6: "∅", 0xc7: "∩", 0xc8: "∪", 0xc9: "⊃", 0xca: "⊇", 0xcb: "⊄",
+    0xcc: "⊂", 0xcd: "⊆", 0xce: "∈", 0xcf: "∉", 0xd0: "∠", 0xd1: "∇", 0xd5: "∏", 0xd6: "√", 0xd7: "⋅", 0xd8: "¬", 0xd9: "∧", 0xda: "∨",
+    0xdb: "⇔", 0xdc: "⇐", 0xdd: "⇑", 0xde: "⇒", 0xdf: "⇓", 0xe0: "◊", 0xe1: "〈", 0xe5: "∑", 0xf1: "〉", 0xf2: "∫", 0xf3: "⌠", 0xf4: "⎮", 0xf5: "⌡"})
+# pieces of tall brackets (matrices, cases) -> the plain bracket
+PUA.update({c: "(" for c in (0xe6, 0xe7, 0xe8)} | {c: "[" for c in (0xe9, 0xea, 0xeb)} | {c: "{" for c in (0xec, 0xed, 0xee, 0xef)}
+           | {c: ")" for c in (0xf6, 0xf7, 0xf8)} | {c: "]" for c in (0xf9, 0xfa, 0xfb)} | {c: "}" for c in (0xfc, 0xfd, 0xfe)})
 
 
 def fix_pua(t, unknown=None):
@@ -21,6 +32,33 @@ def fix_pua(t, unknown=None):
     return "".join(out)
 
 
+# fonts that are never Bijoy, whatever their byte codes look like
+SULSYM = {"K": "(ক)", "L": "(খ)", "M": "(গ)", "N": "(ঘ)", "O": "(ঙ)"}     # circled option letters
+SORTS = {"n": "■", "l": "●", "u": "◆", "o": "□", "q": "❑", "v": "❖", "Ø": "➢", "ü": "✓"}
+
+
+def font_role(name):
+    n = name.lower()
+    if "sulsym" in n: return "sulsym"
+    if "symbol" in n: return "symbol"
+    if "sorts" in n or "wingding" in n or "dingbat" in n: return "sorts"
+    if any(k in n for k in ("times", "arial", "math", "helvetica", "cambria", "calibri", "euclid", "mtextra")): return "other"
+    return None
+
+
+def map_font_text(t, role, unknown=None):
+    if role == "sulsym": return "".join(SULSYM.get(c, c) for c in t)
+    if role == "sorts": return "".join(SORTS.get(c, c) for c in t)
+    if role == "symbol":
+        out = []
+        for c in t:
+            o = ord(c) - 0xF000 if 0xF000 <= ord(c) <= 0xF0FF else ord(c)
+            m = PUA.get(o) if (o > 0x7f or chr(o).isalpha() or 0xF000 <= ord(c)) else None
+            out.append(m or c)
+        return "".join(out)
+    return t
+
+
 def classify_fonts(doc, sample_pages=None):
     st = collections.defaultdict(lambda: [0, 0])
     pages = range(len(doc)) if sample_pages is None else sample_pages
@@ -31,13 +69,13 @@ def classify_fonts(doc, sample_pages=None):
                     t = s["text"].strip()
                     st[s["font"]][0] += len(t)
                     st[s["font"]][1] += sum(1 for c in t if looks_legacy(c))
-    return {f: ("bijoy" if n and k / n >= 0.03 else "other") for f, (n, k) in st.items()}
+    return {f: (font_role(f) or ("bijoy" if n and k / n >= 0.03 else "other")) for f, (n, k) in st.items()}
 
 
 def doc_text_kind(doc, fonts=None):
     """'bijoy' | 'unicode' | 'none' for the document's text layer."""
     fonts = fonts or classify_fonts(doc, range(min(len(doc), 6)))
-    if any(v == "bijoy" for v in fonts.values()):
+    if sum(1 for v in fonts.values() if v == "bijoy"):
         return "bijoy"
     n = sum(1 for i in range(min(len(doc), 4)) for c in doc[i].get_text() if ord(c) in BANGLA)
     return "unicode" if n > 80 else "none"
@@ -51,8 +89,13 @@ def lines(page, fonts):
             parts, unk = [], []
             for s in l["spans"]:
                 t = s["text"]
-                if fonts.get(s["font"]) == "bijoy":
+                role = fonts.get(s["font"]) or font_role(s["font"])
+                if role is None:                      # font not seen while sampling: decide from this span
+                    role = "bijoy" if looks_legacy(t.strip()) >= 0.03 else None
+                if role == "bijoy":
                     t, bad = convert(t); unk += bad
+                elif role in ("sulsym", "symbol", "sorts"):
+                    t = map_font_text(t, role)
                 parts.append(t)
             txt = fix_pua("".join(parts).strip(), unk)
             if txt:

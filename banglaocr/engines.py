@@ -1,38 +1,55 @@
-"""OCR engines. All return {"items":[...], "notes": str} in the schema described in PROMPT."""
-import base64, json, os, re, subprocess, tempfile, time
+"""OCR engines. All return {"items":[...], "notes": str} in the schema described in SCHEMA."""
+import base64, json, os, re, time
 import cv2
 from . import structure
 
-SYSTEM = """You are a meticulous OCR transcriber for Bangladeshi HSC/SSC textbooks and question banks (Bangla + English + mathematics).
+SYSTEM = """You are a meticulous OCR transcriber for Bangladeshi SSC/HSC question banks (Bangla + English + mathematics/physics).
 Transcribe EXACTLY what is printed. Never solve, translate, summarise, shorten or "fix" the source, and never invent text you cannot see.
 Rules:
-1. Bangla in Unicode. Keep the printed Bangla/English wording and punctuation.
-2. Mathematics as LaTeX inside $...$ (matrices: \\begin{pmatrix}..\\end{pmatrix} or bmatrix as printed with brackets, determinants: vmatrix, vectors \\vec{A}, unit vectors \\hat{i}, fractions \\frac{a}{b}, degrees ^\\circ, units in \\text{}).
-3. Ignore watermarks (e.g. "Educationalpdf.com"), publisher logos, stray finger/shadow marks and scan borders. Keep real page headers/footers as kind header/footer.
-4. If the image holds several printed columns, finish the left column before the next. The image may begin or end in the middle of an item: mark such items "continuation".
-5. Never guess silently. If any word, symbol, number or formula is not clearly readable, set uncertain=true, say why in uncertain_reason, and wrap the doubtful part as ⟦?best guess⟧ inside the text.
-6. If a text-layer draft is supplied it is a noisy hint (math and option labels are often missing). The image is authoritative.
+1. Bangla in Unicode, with the printed wording, punctuation and Bangla digits as printed. Only "number" and "answers" keys use ASCII digits.
+2. Mathematics as LaTeX inside $...$ (matrices \\begin{pmatrix}/bmatrix as printed, determinants vmatrix, vectors \\vec{A}, unit vectors \\hat{i}, fractions \\frac{a}{b}, roots \\sqrt{}, degrees ^\\circ, units in \\text{}).
+3. Ignore watermarks, publisher logos, scan borders, finger marks, and the empty "Self test" answer-bubble grid. Read the উত্তরমালা (answer key) grid as kind answer_key.
+4. Read columns left to right, finishing each column top to bottom. An item that begins before the top of the image or runs past its bottom is kind "continuation" (for the start) or is completed as far as visible.
+5. Exam-paper headings such as "ঢাকা বোর্ড ২০২২", a school/college name such as "রংপুর জিলা স্কুল, রংপুর", or "মডেল টেস্ট ০৩" are kind section_heading with the exact heading in section_title.
+   A source printed beside a single question, e.g. [ঢা. বো. '২২] or [নটর ডেম কলেজ], goes into that question's source_tag exactly as printed (and stays out of the stem).
+6. Never guess silently. If any word, symbol, number or formula is not clearly readable, set uncertain=true, give the reason in uncertain_reason, and wrap the doubtful part as ⟦?best guess⟧ in the text.
+7. A text-layer draft, if supplied, is a noisy hint (math and option letters are often broken). The image is authoritative.
 Return ONLY one JSON object, no prose, no code fence."""
 
 SCHEMA = """Schema:
 {"items":[{
- "kind":"mcq|creative|stimulus|explanation|answer_key|header|footer|heading|text|continuation",
- "number":"question number as ASCII digits, or ''",
+ "kind":"mcq|creative|explanation|answer_key|section_heading|header|footer|front_matter|text|continuation",
+ "number":"question number in ASCII digits, or ''",
+ "column": 1,
  "text":"the complete item text in reading order (Markdown + LaTeX), options included",
- "stem":"question stem (mcq/creative parts) or ''",
+ "stem":"mcq: the question; creative: the উদ্দীপক/stimulus; else ''",
  "options":{"ক":"","খ":"","গ":"","ঘ":""},
- "statements":["roman-numeral statements i., ii., iii. if any"],
+ "statements":["i. ...","ii. ...","iii. ..."],
  "parts":[{"label":"ক","marks":1,"text":""}],
+ "answer":"option letter if the answer is printed with the question, else ''",
  "answers":{"1":"খ"},
- "figure":null or {"description":"what is drawn","bbox":[x0,y0,x1,y1]},
+ "explanation_for":"for kind explanation (ব্যাখ্যা/সমাধান): the question number it explains",
+ "source_tag":"source printed beside this question, or ''",
+ "section_title":"for kind section_heading only",
+ "syllabus":"the most specific syllabus id that fits (see list), or ''",
+ "figure":null or {"description":"what is drawn","bbox":[x0,y0,x1,y1]__TIKZ__},
  "bbox":[x0,y0,x1,y1],
  "uncertain":false,"uncertain_reason":""}],
  "notes":"anything odd about the image"}
-bbox values are integers 0-1000 relative to THIS image (x0,y0 top-left). "options" only for mcq. "parts" only for creative (marks = the printed number at the right edge). "answers" only for answer_key (the উত্তরমালা table: question number -> option letter). One item per question / per explanation block / per table."""
+bbox values are integers 0-1000 relative to THIS image (x0,y0 top-left). "options" only for mcq; "statements" only when the mcq has i./ii./iii. statements.
+"parts" only for creative (marks = the number printed at the right edge). "answers" only for answer_key (question number -> option letter).
+"column" = which printed column the item starts in (1 = leftmost). One item per question / explanation block / answer table / heading.
+front_matter = cover, contents (সূচিপত্র), preface, advertisement pages. "syllabus" only for mcq, creative and explanation."""
+
+TIKZ_FIELD = ',"tikz":"a standalone \\\\begin{tikzpicture}...\\\\end{tikzpicture} that redraws the figure, or \'\' if it cannot be redrawn faithfully"'
 
 
 class FatalEngineError(Exception):
     """The engine cannot work at all (bad/missing API key, no access, unknown model). Retrying other regions is pointless."""
+
+
+class QuotaExhausted(Exception):
+    """The daily free quota is used up. Stop now; finished regions are cached, so running again later resumes."""
 
 
 def _png(img, max_side=2000):
@@ -51,25 +68,33 @@ def parse_json(txt):
     return json.loads(t[a:b + 1])
 
 
-def user_prompt(hint, kind):
-    p = f"Region type: {kind}.\n" + SCHEMA
-    if hint: p += "\n\nText-layer draft (noisy hint, may be incomplete):\n<<<\n" + hint[:6000] + "\n>>>"
+def user_prompt(hint, kind, syllabus="", tikz=False):
+    p = f"Region type: {kind}.\n" + SCHEMA.replace("__TIKZ__", TIKZ_FIELD if tikz else "")
+    if syllabus: p += "\n\nSyllabus ids:\n" + syllabus
+    if hint: p += "\n\nText-layer draft (noisy hint, may be incomplete):\n<<<\n" + hint[:8000] + "\n>>>"
     return p
+
+
+def real_key(name):
+    """The key in env var `name`, or '' if it is missing or an obvious placeholder such as 'sk-ant-...'."""
+    v = (os.environ.get(name) or "").strip()
+    return "" if not v or "..." in v or "<" in v or len(v) < 20 else v
 
 
 class Claude:
     name = "claude"
+    max_side = 2000
     def __init__(self, model=None, api_key=None):
         import anthropic
         self.model = model or os.environ.get("BANGLAOCR_CLAUDE_MODEL", "claude-sonnet-5-5")
-        self.client = anthropic.Anthropic(api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"), max_retries=6, timeout=180)
-    def read(self, img, hint="", kind="body"):
+        self.client = anthropic.Anthropic(api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"), max_retries=6, timeout=300)
+    def read(self, img, prompt):
         msg = [{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(_png(img)).decode()}},
-            {"type": "text", "text": user_prompt(hint, kind)}]}]
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(_png(img, self.max_side)).decode()}},
+            {"type": "text", "text": prompt}]}]
         last = None
         for attempt in range(2):
-            r = self._create(model=self.model, max_tokens=8000, system=SYSTEM, messages=msg)
+            r = self._create(model=self.model, max_tokens=16000, system=SYSTEM, messages=msg)
             txt = "".join(b.text for b in r.content if b.type == "text")
             try: return parse_json(txt)
             except Exception as e:
@@ -87,43 +112,100 @@ class Claude:
 
 
 class Gemini:
-    """Google Gemini via REST (set GEMINI_API_KEY, pick a vision model with --model or BANGLAOCR_GEMINI_MODEL)."""
+    """Google Gemini via REST. model: an exact name, or 'auto' (newest Flash) / 'auto-pro' (newest Pro) picked from the key's model list."""
     name = "gemini"
+    max_side = 3072
+    BASE = "https://generativelanguage.googleapis.com/v1beta"
     def __init__(self, model=None, api_key=None):
-        self.model = model or os.environ.get("BANGLAOCR_GEMINI_MODEL", "gemini-2.5-flash")
-        self.key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        self.key = api_key or real_key("GEMINI_API_KEY") or real_key("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
+        want = model or os.environ.get("BANGLAOCR_GEMINI_MODEL") or "auto"
+        self.model = self.pick_model(want) if want.startswith("auto") else want.removeprefix("models/")
+        self.max_out = 32768
+
+    # ---- model choice
+    def list_models(self):
+        d = self._get(f"{self.BASE}/models?pageSize=200")
+        return [m for m in d.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+
+    def pick_model(self, want="auto"):
+        family = "pro" if want == "auto-pro" else "flash"
+        skip = ("lite", "image", "tts", "audio", "live", "embedding", "aqa", "learnlm", "gemma", "robotics", "computer", "native")
+        best, best_key = None, None
+        for m in self.list_models():
+            n = m["name"].removeprefix("models/")
+            if not n.startswith("gemini") or family not in n or any(s in n for s in skip): continue
+            ver = tuple(int(x) for x in re.findall(r"\d+", n.split(family)[0])[:3]) or (0,)
+            stable = 0 if re.search(r"preview|exp|latest", n) else 1
+            k = (ver, stable, -len(n))
+            if best_key is None or k > best_key: best, best_key = n, k
+        if not best: raise FatalEngineError(f"no Gemini {family} model is available to this key; pass --model explicitly (see 'ocr.py doctor --engine gemini')")
+        return best
+
+    # ---- HTTP
+    def _get(self, url):
+        import urllib.request, urllib.error
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"x-goog-api-key": self.key}), timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")[:400]
+            if e.code in (400, 401, 403): raise FatalEngineError(f"Gemini rejected the API key (HTTP {e.code}): {detail}. Check GEMINI_API_KEY.") from e
+            raise
+
     def _post(self, parts):
         import urllib.request, urllib.error
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        body = json.dumps({"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": [{"role": "user", "parts": parts}],
-                           "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 16000}}).encode()
-        for attempt in range(5):
+        url = f"{self.BASE}/models/{self.model}:generateContent"
+        waited = 0
+        for attempt in range(12):
+            body = json.dumps({"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": [{"role": "user", "parts": parts}],
+                               "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": self.max_out}}).encode()
             try:
                 req = urllib.request.Request(url, body, {"Content-Type": "application/json", "x-goog-api-key": self.key})
-                with urllib.request.urlopen(req, timeout=180) as r:
+                with urllib.request.urlopen(req, timeout=300) as r:
                     d = json.load(r)
-                return "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"])
+                cands = d.get("candidates") or []
+                if not cands: raise RuntimeError(f"Gemini returned no answer (blocked?): {json.dumps(d.get('promptFeedback', {}))[:200]}")
+                return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []) if not p.get("thought"))
             except urllib.error.HTTPError as e:
-                detail = e.read().decode("utf-8", "replace")[:400]
+                detail = e.read().decode("utf-8", "replace")
+                if e.code == 400 and re.search(r"max_?output_?tokens", detail, re.I) and self.max_out > 8192:
+                    self.max_out = 8192; continue
+                if e.code == 429:
+                    if re.search(r"PerDay|per day|daily", detail, re.I):
+                        raise QuotaExhausted(f"Gemini daily quota for {self.model} is used up. Finished regions are cached: run the same job again after the quota resets.")
+                    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', detail)
+                    delay = float(m.group(1)) + 1 if m else min(60, 5 * 2 ** min(attempt, 4))
+                    waited += delay
+                    if waited > 900: raise RuntimeError(f"Gemini kept rate-limiting for 15 minutes: {detail[:200]}")
+                    time.sleep(delay); continue
                 if e.code in (400, 401, 403, 404):
-                    raise FatalEngineError(f"Gemini rejected the request (HTTP {e.code}): {detail}. Check GEMINI_API_KEY and --model.") from e
-                if attempt == 4: raise RuntimeError(f"Gemini HTTP {e.code}: {detail}") from e
+                    raise FatalEngineError(f"Gemini rejected the request (HTTP {e.code}): {detail[:400]}. Check GEMINI_API_KEY and --model.") from e
+                if attempt >= 5: raise RuntimeError(f"Gemini HTTP {e.code}: {detail[:300]}") from e
                 time.sleep(2 ** attempt)
-            except Exception as e:
-                if attempt == 4: raise
+            except (FatalEngineError, QuotaExhausted): raise
+            except Exception:
+                if attempt >= 5: raise
                 time.sleep(2 ** attempt)
-    def read(self, img, hint="", kind="body"):
-        txt = self._post([{"inline_data": {"mime_type": "image/png", "data": base64.b64encode(_png(img)).decode()}}, {"text": user_prompt(hint, kind)}])
-        return parse_json(txt)
-    def ping(self): return self._post([{"text": "Reply with the single word OK"}]).strip()
+        raise RuntimeError("Gemini: too many retries")
+
+    def read(self, img, prompt):
+        parts = [{"inline_data": {"mime_type": "image/png", "data": base64.b64encode(_png(img, self.max_side)).decode()}}, {"text": prompt}]
+        txt = self._post(parts)
+        try: return parse_json(txt)
+        except Exception:
+            txt = self._post(parts + [{"text": "Your previous reply was not valid or was cut off. Reply with ONLY the complete JSON object; keep text fields concise but complete."}])
+            return parse_json(txt)
+
+    def ping(self): return self._post([{"text": "Reply with the JSON object {\"ok\": true}"}]).strip()
 
 
 class Tesseract:
-    """Offline fallback. Bangla+English text only: no math, so everything is flagged uncertain."""
+    """Offline fallback. Bangla+English text only: no math, so every item is flagged."""
     name = "tesseract"
+    max_side = 4000
     def __init__(self, tessdata=None):
         self.tessdata = tessdata or os.environ.get("TESSDATA_PREFIX")
-    def read(self, img, hint="", kind="body"):
+    def read(self, img, prompt=""):
         import pytesseract
         cfg = "--oem 1 --psm 6" + (f" --tessdata-dir {self.tessdata}" if self.tessdata else "")
         g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -137,7 +219,6 @@ class Tesseract:
             it["uncertain_reason"] = f"offline Tesseract OCR (mean word confidence {mean:.0f}%); math and symbols are not supported"
         res["notes"] = f"tesseract mean confidence {mean:.0f}"
         return res
-
     def ping(self):
         import pytesseract; return pytesseract.get_languages(config=f"--tessdata-dir {self.tessdata}" if self.tessdata else "")
 
@@ -145,14 +226,9 @@ class Tesseract:
 def make(name, model=None):
     if name == "claude": return Claude(model)
     if name == "gemini": return Gemini(model)
+    if name == "gemini-pro": return Gemini(model or "auto-pro")
     if name == "tesseract": return Tesseract()
     raise ValueError(name)
-
-
-def real_key(name):
-    """The key in env var `name`, or '' if it is missing or an obvious placeholder such as 'sk-ant-...'."""
-    v = (os.environ.get(name) or "").strip()
-    return "" if not v or "..." in v or "<" in v or len(v) < 20 else v
 
 
 def pick_auto():

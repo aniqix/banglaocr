@@ -1,0 +1,289 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OCR review</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1b18;--mut:#6b665e;--card:#fff;--bd:#e3ded4;--acc:#1f5f4a;--err:#b23a2b;--warn:#9a6a0b;--info:#2d6a9f;--hl:#fff6d6}
+@media (prefers-color-scheme:dark){:root{--bg:#161514;--fg:#ece8e1;--mut:#a39d93;--card:#1f1e1c;--bd:#34312d;--acc:#7fc4a8;--err:#ff8a78;--warn:#e9b65a;--info:#7db7ea;--hl:#3a3420}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 "Noto Sans Bengali","Hind Siliguri",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header h1{font-size:16px;margin:0}header .sp{flex:1}.stats{color:var(--mut);font-size:13px}
+nav{display:flex;gap:4px}nav button{background:none;border:1px solid transparent;color:var(--mut);padding:5px 12px;border-radius:7px;cursor:pointer;font:inherit}
+nav button.on{border-color:var(--bd);background:var(--card);color:var(--fg);font-weight:600}
+button,.btn{font:inherit;cursor:pointer;border-radius:7px;padding:7px 14px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}button.ghost{border-color:transparent;background:none;color:var(--mut)}
+button:disabled{opacity:.45;cursor:default}kbd{font-size:11px;border:1px solid var(--bd);border-radius:4px;padding:0 4px;color:var(--mut);margin-left:4px}
+main{max-width:1280px;margin:0 auto;padding:16px 18px 80px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bar input,.bar select{padding:6px 8px;border:1px solid var(--bd);border-radius:7px;background:var(--card);color:var(--fg);font:inherit}
+.prog{height:6px;background:var(--bd);border-radius:3px;flex:1;min-width:120px;overflow:hidden}.prog i{display:block;height:100%;background:var(--acc)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:12px}
+.imgbox{position:sticky;top:70px;max-height:calc(100vh - 90px);overflow:auto}
+.imgbox img{max-width:100%;border:1px solid var(--bd);border-radius:6px;cursor:zoom-in;background:#fff}
+.pill{display:inline-block;font-size:12px;padding:0 8px;border-radius:9px;border:1px solid currentColor;margin-right:6px}
+.error{color:var(--err)}.warning{color:var(--warn)}.info{color:var(--info)}.mut{color:var(--mut)}.small{font-size:13px}
+.issue{padding:6px 0;border-bottom:1px dashed var(--bd)}.issue:last-child{border:0}
+label{display:block;font-size:13px;color:var(--mut);margin:8px 0 2px}
+input[type=text],input[type=number],textarea,select.f{width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--fg);font:inherit}
+textarea{min-height:64px;resize:vertical}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.opt{display:grid;grid-template-columns:28px 1fr;gap:6px;align-items:center;margin-top:4px}.part{display:grid;grid-template-columns:28px 64px 1fr;gap:6px;align-items:start;margin-top:4px}
+.prev{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;margin-top:10px;white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;position:sticky;bottom:0;background:var(--card);padding:10px 0 2px}
+.item{white-space:pre-wrap;word-break:break-word}.item .o{margin-left:16px}.flag{border-left:4px solid var(--warn)}.fixed{border-left:4px solid var(--acc)}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--bd);padding:6px 8px;text-align:left;font-size:14px;vertical-align:top}
+#big{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;z-index:9;overflow:auto}#big img{max-width:98vw;max-height:98vh;background:#fff}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 16px;border-radius:8px;display:none;z-index:10}
+.empty{text-align:center;padding:60px 10px;color:var(--mut)}
+</style></head><body>
+<header><h1 id="title"></h1><span class="stats" id="stats"></span><span class="sp"></span>
+<nav><button data-v="queue" class="on" id="nv-queue"></button><button data-v="items" id="nv-items"></button><button data-v="sections" id="nv-sections"></button></nav>
+<button id="dl" class="pri"></button><button id="lang" class="ghost"></button></header>
+<main id="main"></main><div id="big" onclick="this.style.display='none'"><img alt=""></div><div class="toast" id="toast"></div>
+<script id="data" type="application/json">__DATA__</script>
+<script id="syl" type="application/json">__SYLLABUS__</script>
+<script>window.MathJax={tex:{inlineMath:[['$','$']]},options:{skipHtmlTags:['script','noscript','style','textarea','input','select']}};</script>
+<script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-chtml.js"></script>
+<script>
+const D=JSON.parse(document.getElementById('data').textContent), SYL=JSON.parse(document.getElementById('syl').textContent);
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const L={bn:{queue:'সমস্যা যাচাই',items:'সব প্রশ্ন',sections:'বিভাগ ও উৎস',download:'সংশোধিত JSON ডাউনলোড',lang:'English',left:'বাকি',of:'মোট',done:'সব সমস্যা দেখা শেষ! এখন সংশোধিত JSON ডাউনলোড করুন।',
+ save:'সংরক্ষণ ও পরবর্তী',ok:'ঠিক আছে',skip:'এড়িয়ে যান',prev:'আগের',add:'নতুন প্রশ্ন যোগ করুন',page:'পুরো পৃষ্ঠা',kind:'ধরন',number:'নম্বর',stem:'প্রশ্ন / উদ্দীপক',text:'লেখা',statements:'বিবৃতি (প্রতি লাইনে একটি)',
+ options:'অপশন',answer:'উত্তর',parts:'অংশ (নম্বর ও প্রশ্ন)',answers:'উত্তরমালা (যেমন 1=ক, 2=খ)',explanation:'ব্যাখ্যা',source:'উৎস',stype:'উৎসের ধরন',board:'বোর্ড',year:'সাল',school:'স্কুল/কলেজের নাম',
+ chapter:'অধ্যায়',topic:'টপিক',subtopic:'সাব-টপিক',subject:'বিষয়',none:'— নেই —',preview:'প্রিভিউ',issues:'সমস্যা',info:'তথ্য-স্তরের সমস্যাও দেখাও',search:'খুঁজুন…',allsec:'সব বিভাগ',allpages:'সব পৃষ্ঠা',allkinds:'সব ধরন',
+ edit:'সম্পাদনা',saved:'সংরক্ষিত',noissue:'এই অংশে কোনো সমস্যা নেই',sectitle:'বিভাগের শিরোনাম',questions:'প্রশ্ন',pages:'পৃষ্ঠা',del:'মুছুন',deleted:'মুছে ফেলা হয়েছে',
+ board_t:'বোর্ড প্রশ্ন',school_t:'স্কুল/কলেজ প্রশ্ন',model_test_t:'মডেল টেস্ট',unknown_t:'অজানা',region:'এই অংশ থেকে কিছু পড়া যায়নি। স্ক্যান দেখে প্রশ্ন যোগ করুন, অথবা “ঠিক আছে” চাপুন।',
+ fixedn:'সংশোধিত',resolvedn:'ঠিক আছে',errors:'ত্রুটি',warnings:'সতর্কতা',figure:'চিত্র',tikz:'TikZ (যাচাই করা হয়নি)'},
+ en:{queue:'Review queue',items:'All items',sections:'Sections & sources',download:'Download corrected JSON',lang:'বাংলা',left:'left',of:'of',done:'Queue finished! Download the corrected JSON now.',
+ save:'Save & next',ok:'Looks fine',skip:'Skip',prev:'Previous',add:'Add a missing question',page:'Whole page',kind:'Kind',number:'Number',stem:'Question / stimulus',text:'Text',statements:'Statements (one per line)',
+ options:'Options',answer:'Answer',parts:'Parts (marks and text)',answers:'Answer key (e.g. 1=ক, 2=খ)',explanation:'Explanation',source:'Source',stype:'Source type',board:'Board',year:'Year',school:'School/college name',
+ chapter:'Chapter',topic:'Topic',subtopic:'Subtopic',subject:'Subject',none:'— none —',preview:'Preview',issues:'Issues',info:'Include info-level issues',search:'search…',allsec:'all sections',allpages:'all pages',allkinds:'all kinds',
+ edit:'Edit',saved:'Saved',noissue:'No issues on this item',sectitle:'Section heading',questions:'questions',pages:'pages',del:'Delete',deleted:'Deleted',
+ board_t:'Board question',school_t:'School/college question',model_test_t:'Model test',unknown_t:'Unknown',region:'Nothing was read from this region. Add the questions you see in the scan, or press “Looks fine”.',
+ fixedn:'fixed',resolvedn:'resolved',errors:'errors',warnings:'warnings',figure:'Figure',tikz:'TikZ (unverified)'}};
+let lang=localStorage.getItem('banglaocr-lang')||'bn'; const t=k=>L[lang][k]??k;
+const KEY='banglaocr-review-'+D.job.id, WEB=location.protocol.startsWith('http');
+let E=JSON.parse(localStorage.getItem(KEY)||'null')||{items:{},added:[],sections:{},status:{},deleted:{}};
+const BOARDS=['ঢাকা','রাজশাহী','যশোর','কুমিল্লা','চট্টগ্রাম','সিলেট','বরিশাল','দিনাজপুর','ময়মনসিংহ','মাদ্রাসা','কারিগরি','সকল'];
+const KINDS=['mcq','creative','explanation','answer_key','text','section_heading','front_matter','header','footer'];
+const LET=['ক','খ','গ','ঘ'], MARK={'ক':1,'খ':2,'গ':3,'ঘ':4};
+const baseItems=Object.fromEntries(D.items.map(i=>[i.id,i]));
+const item=id=>E.items[id]||E.added.find(a=>a.id===id)||baseItems[id];
+const allItems=()=>D.items.map(i=>E.items[i.id]||i).concat(E.added).filter(i=>!E.deleted[i.id]);
+const secs=Object.fromEntries((D.sections||[]).map(s=>[s.id,s])); const sec=id=>id&&(E.sections[id]?{...secs[id],...E.sections[id]}:secs[id]);
+function persist(){localStorage.setItem(KEY,JSON.stringify(E));if(WEB)fetch('review-state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(E)}).catch(()=>{})}
+async function loadServer(){if(!WEB)return;try{const r=await fetch('review-state.json',{cache:'no-store'});if(r.ok){const s=await r.json();if(s&&s.items)E=s}}catch(e){}}
+function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display='none',1400)}
+function big(src){$('#big img').src=src;$('#big').style.display='flex'}
+const bnum=n=>String(n).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]); const N=n=>lang==='bn'?bnum(n):String(n);
+function typeset(el){if(window.MathJax&&MathJax.typesetPromise)MathJax.typesetPromise(el?[el]:undefined).catch(()=>{})}
+
+/* ---------- queue ---------- */
+let showInfo=false, pos=0;
+function buildQueue(){
+  const open=D.issues.filter(i=>(showInfo||i.severity!=='info')&&!E.deleted[i.item_id]);
+  const groups=new Map();
+  for(const i of open){const k=i.item_id?'i:'+i.item_id:(i.section&&!i.tile_id?'s:'+i.section:'r:'+(i.tile_id||i.id)+':'+i.code);
+    if(!groups.has(k))groups.set(k,{key:k,type:k[0],ref:i.item_id||i.section||i.tile_id,issues:[],page:i.page??0});groups.get(k).issues.push(i)}
+  return [...groups.values()].sort((a,b)=>(a.page-b.page)||String(a.ref).localeCompare(String(b.ref)));
+}
+let Q=buildQueue();
+const isDone=g=>g.issues.every(i=>E.status[i.id]);
+function nextOpen(from,dir=1){for(let k=from;k>=0&&k<Q.length;k+=dir)if(!isDone(Q[k]))return k;return -1}
+function renderQueue(){
+  setNav(); Q=buildQueue(); const left=Q.filter(g=>!isDone(g)).length;
+  if(pos>=Q.length||pos<0)pos=Math.max(0,nextOpen(0));
+  let h=`<div class=bar><b>${N(left)} ${t('left')}</b><span class=mut>${t('of')} ${N(Q.length)}</span><div class=prog><i style="width:${Q.length?100*(Q.length-left)/Q.length:100}%"></i></div>
+   <label style="margin:0;display:flex;gap:6px;align-items:center"><input type=checkbox id=inf ${showInfo?'checked':''}>${t('info')}</label></div>`;
+  if(!Q.length||left===0&&isDone(Q[pos]||{issues:[]})){$('#main').innerHTML=h+`<div class="card empty">${t('done')}</div>`;bindQ();return}
+  const g=Q[pos]; let it=null, img='', pageImg='';
+  if(g.type==='i'){it=item(g.ref);img=it&&it.crop;pageImg=regionCrop(it&&it.tile_id)}
+  else if(g.type==='r'){img=g.issues[0].crop;pageImg=img}
+  else {const s=sec(g.ref);pageImg=pageCrop(s&&s.pages[0])}
+  h+=`<div class=grid><div><div class="card imgbox">${img?`<img src="${esc(img)}" onclick="big(this.src)" alt="">`:''}
+     ${pageImg&&pageImg!==img?`<div style="margin-top:8px"><button class=ghost onclick="big('${esc(pageImg)}')">${t('page')}</button></div>`:''}
+     ${!img&&pageImg?`<img src="${esc(pageImg)}" onclick="big(this.src)" alt="">`:''}</div></div>
+   <div><div class=card><div class=small>${g.issues.map(i=>`<div class=issue><span class="pill ${i.severity}">${i.severity}</span><b>${esc(i.code)}</b> <span class=mut>${esc(i.id)} · ${t('pages')} ${N(i.page??'-')}</span><div>${esc(i.message)}</div></div>`).join('')}</div></div>
+   <div class=card id=ed>${g.type==='i'&&it?editor(it):g.type==='s'?secEditor(sec(g.ref)):`<p>${t('region')}</p>`}
+   <div class=actions>${g.type==='r'?`<button class=pri id=addq>${t('add')}</button>`:`<button class=pri id=sv>${t('save')}<kbd>Ctrl+Enter</kbd></button>`}
+     <button id=okb>${t('ok')}<kbd>Alt+R</kbd></button><button class=ghost id=skb>${t('skip')}<kbd>Alt+→</kbd></button><button class=ghost id=pvb>${t('prev')}<kbd>Alt+←</kbd></button>
+     ${g.type==='i'?`<button class=ghost id=delb style="margin-left:auto">${t('del')}</button>`:''}</div></div></div></div>`;
+  $('#main').innerHTML=h; bindQ(); bindEditor(); typeset($('#main'));
+}
+const regionCrop=tid=>{const r=(D.regions||[]).find(r=>r.id===tid);return r&&r.crop};
+const pageCrop=p=>{const r=(D.regions||[]).find(r=>r.page===p);return r&&r.crop};
+function bindQ(){
+  const inf=$('#inf'); if(inf)inf.onchange=e=>{showInfo=e.target.checked;pos=0;renderQueue()};
+  const g=Q[pos]; if(!g)return;
+  const mark=st=>{g.issues.forEach(i=>E.status[i.id]=st);persist();const n=nextOpen(pos+1);pos=n<0?nextOpen(0):n;renderQueue()};
+  if($('#sv'))$('#sv').onclick=()=>{if(g.type==='i')saveItem(g.ref);else saveSection(g.ref);mark('fixed');toast(t('saved'))};
+  if($('#okb'))$('#okb').onclick=()=>mark('resolved');
+  if($('#skb'))$('#skb').onclick=()=>{pos=(pos+1)%Q.length;renderQueue()};
+  if($('#pvb'))$('#pvb').onclick=()=>{pos=(pos-1+Q.length)%Q.length;renderQueue()};
+  if($('#delb'))$('#delb').onclick=()=>{E.deleted[g.ref]=true;mark('fixed');toast(t('deleted'))};
+  if($('#addq'))$('#addq').onclick=()=>{const i0=g.issues[0];const id=`p${String(i0.page).padStart(3,'0')}-x-${String(E.added.length+1).padStart(2,'0')}`;
+    const sid=(allItems().filter(i=>i.page<=i0.page&&i.section).pop()||{}).section||null;
+    E.added.push({id,kind:'mcq',number:'',text:'',stem:'',options:{},page:i0.page,column:i0.column||0,section:sid,crop:i0.crop,tile_id:i0.tile_id,added_by_reviewer:true,source:sid&&sec(sid)?{...sec(sid).source}:{type:'unknown'}});
+    g.issues.forEach(i=>E.status[i.id]='fixed');persist();openEditor(id)};
+}
+document.addEventListener('keydown',e=>{if(view!=='queue')return;
+  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();($('#sv')||$('#addq'))?.click()}
+  else if(e.altKey&&e.key==='ArrowRight'){e.preventDefault();$('#skb')?.click()}
+  else if(e.altKey&&e.key==='ArrowLeft'){e.preventDefault();$('#pvb')?.click()}
+  else if(e.altKey&&(e.key==='r'||e.key==='R')){e.preventDefault();$('#okb')?.click()}});
+
+/* ---------- item editor ---------- */
+function sylOptions(it){
+  const subjId=(it.syllabus&&it.syllabus.subject)||(D.job.subject&&D.job.subject.id)||'';
+  const id=(it.syllabus&&it.syllabus.id)||''; const p=id.split('/');
+  const subj=SYL[subjId]; const ch=subj&&subj.chapters.find(c=>c.id===p.slice(0,2).join('/')); const tp=ch&&ch.topics.find(x=>x.id===p.slice(0,3).join('/'));
+  const opt=(arr,sel)=>`<option value="">${t('none')}</option>`+arr.map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${esc(a.no?N(a.no)+'. ':'')}${esc(a.name)}</option>`).join('');
+  return `<div class=row><div><label>${t('subject')}</label><select class=f id=f-subj>${opt(Object.values(SYL).map(s=>({id:s.id,name:s.level+' '+s.name})),subjId)}</select></div>
+   <div><label>${t('chapter')}</label><select class=f id=f-ch>${subj?opt(subj.chapters,ch&&ch.id):''}</select></div>
+   <div><label>${t('topic')}</label><select class=f id=f-tp>${ch?opt(ch.topics,tp&&tp.id):''}</select></div>
+   <div><label>${t('subtopic')}</label><select class=f id=f-st>${tp?opt(tp.subtopics,id):''}</select></div></div>`;
+}
+function srcFields(s){s=s||{type:'unknown'};
+  return `<div class=row><div><label>${t('stype')}</label><select class=f id=f-stype>${['board','school','model_test','unknown'].map(x=>`<option value=${x} ${s.type===x?'selected':''}>${t(x+'_t')}</option>`).join('')}</select></div>
+   <div><label>${t('board')}</label><select class=f id=f-board><option value="">${t('none')}</option>${BOARDS.map(b=>`<option ${s.board===b?'selected':''}>${b}</option>`).join('')}</select></div>
+   <div><label>${t('year')}</label><input type=number id=f-year value="${esc(s.year||'')}"></div>
+   <div><label>${t('school')}</label><input type=text id=f-school value="${esc(s.school||s.name||'')}"></div></div>`}
+function editor(it){
+  const k=it.kind, o=it.options||{}, parts=it.parts||[];
+  let h=`<div class=row><div><label>${t('kind')}</label><select class=f id=f-kind>${KINDS.map(x=>`<option ${x===k?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div><label>${t('number')}</label><input type=text id=f-num value="${esc(it.number||'')}"></div></div>`;
+  if(k==='mcq'||k==='creative'){
+    h+=`<label>${t('stem')}</label><textarea id=f-stem rows=3>${esc(it.stem||'')}</textarea>`;
+    if(k==='mcq'){h+=`<label>${t('statements')}</label><textarea id=f-stm rows=2>${esc((it.statements||[]).join('\n'))}</textarea><label>${t('options')}</label>`+
+      LET.map(l=>`<div class=opt><b>${l}</b><input type=text id="f-o-${l}" value="${esc(o[l]||'')}"></div>`).join('')+
+      `<label>${t('answer')}</label><select class=f id=f-ans><option value="">${t('none')}</option>${LET.map(l=>`<option ${it.answer===l?'selected':''}>${l}</option>`).join('')}</select>`}
+    else h+=`<label>${t('parts')}</label>`+LET.map(l=>{const p=parts.find(p=>p.label===l)||{};return `<div class=part><b>${l}</b><input type=number id="f-m-${l}" value="${esc(p.marks??MARK[l])}"><textarea id="f-p-${l}" rows=2>${esc(p.text||'')}</textarea></div>`}).join('');
+    h+=`<label>${t('explanation')}</label><textarea id=f-expl rows=2>${esc(it.explanation||'')}</textarea>`;
+    h+=`<label>${t('source')}</label>`+srcFields(it.source)+`<label>${t('chapter')} / ${t('topic')}</label>`+sylOptions(it);
+  } else if(k==='answer_key'){
+    h+=`<label>${t('answers')}</label><textarea id=f-keys rows=4>${esc(Object.entries(it.answers||{}).map(([a,b])=>a+'='+b).join(', '))}</textarea>`;
+  } else h+=`<label>${t('text')}</label><textarea id=f-text rows=5>${esc(it.text||'')}</textarea>`;
+  if(it.figure&&it.figure.path)h+=`<label>${t('figure')}</label><img src="${esc(it.figure.path)}" style="max-width:100%" onclick="big(this.src)">`+(it.figure.tikz?`<label>${t('tikz')}</label><textarea readonly rows=3>${esc(it.figure.tikz)}</textarea>`:'');
+  h+=`<label>${t('preview')}</label><div class=prev id=pv></div>`;
+  return h;
+}
+function readForm(base){
+  const it=JSON.parse(JSON.stringify(base)); const v=id=>{const e=$('#'+id);return e?e.value:undefined};
+  it.kind=v('f-kind')||it.kind; it.number=(v('f-num')??it.number).trim();
+  if($('#f-stem'))it.stem=v('f-stem');
+  if($('#f-stm'))it.statements=v('f-stm').split('\n').map(s=>s.trim()).filter(Boolean);
+  if($('#f-o-ক')){it.options={};LET.forEach(l=>{const x=v('f-o-'+l).trim();if(x)it.options[l]=x})}
+  if($('#f-ans'))it.answer=v('f-ans')||undefined;
+  if($('#f-m-ক'))it.parts=LET.map(l=>({label:l,marks:Number(v('f-m-'+l))||null,text:v('f-p-'+l).trim()})).filter(p=>p.text);
+  if($('#f-expl'))it.explanation=v('f-expl').trim()||undefined;
+  if($('#f-keys')){it.answers={};v('f-keys').split(/[,\n]+/).forEach(p=>{const m=p.split(/[=:\-–]/);if(m.length>=2&&m[0].trim())it.answers[m[0].trim().replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d))]=m[1].trim()})}
+  if($('#f-text'))it.text=v('f-text');
+  if($('#f-stype')){const ty=v('f-stype');it.source={type:ty,label:(it.source||{}).label||''};
+    if(ty==='board'){it.source.board=v('f-board')||null;it.source.year=Number(v('f-year'))||null}
+    if(ty==='school'){it.source.school=v('f-school').trim()||null;it.source.year=Number(v('f-year'))||null}
+    if(ty==='model_test'){it.source.name=v('f-school').trim()||null}}
+  if($('#f-subj')){const id=v('f-st')||v('f-tp')||v('f-ch')||'';const subj=v('f-subj');
+    it.syllabus=id?resolveSyl(id):(subj?{id:subj,subject:subj}:null)}
+  if(it.kind==='mcq'||it.kind==='creative'){const lines=[it.stem||''];(it.statements||[]).forEach(s=>lines.push(s));
+    Object.entries(it.options||{}).forEach(([a,b])=>lines.push(`(${a}) ${b}`));(it.parts||[]).forEach(p=>lines.push(`${p.label}. ${p.text} (${p.marks??''})`));
+    it.text=(it.number?it.number+'. ':'')+lines.join('\n')}
+  it.reviewed=true; return it;
+}
+function resolveSyl(id){const p=id.split('/'),s=SYL[p[0]];if(!s)return null;const o={id,subject:s.id,subject_name:s.name,chapter:null,topic:null,subtopic:null};
+  const c=s.chapters.find(c=>c.id===p.slice(0,2).join('/'));if(c)o.chapter={no:c.no,name:c.name};
+  const tp=c&&c.topics.find(x=>x.id===p.slice(0,3).join('/'));if(tp)o.topic=tp.name;const st=tp&&tp.subtopics.find(x=>x.id===id);if(st)o.subtopic=st.name;return o}
+function preview(){const base=currentBase();if(!base||!$('#pv'))return;const it=readForm(base);
+  $('#pv').innerHTML=itemHtml(it);typeset($('#pv'))}
+function bindEditor(){
+  const ed=$('#ed'); if(!ed)return;
+  ed.querySelectorAll('input,textarea,select').forEach(e=>e.addEventListener('input',()=>{clearTimeout(preview.h);preview.h=setTimeout(preview,350)}));
+  const kind=$('#f-kind'); if(kind)kind.onchange=()=>{const base=currentBase();if(!base)return;const it=readForm(base);it.kind=kind.value;stash(it);rerenderEditor(it)};
+  const sel=['f-subj','f-ch','f-tp'];sel.forEach((id,ix)=>{const e=$('#'+id);if(e)e.onchange=()=>{const base=currentBase();const it=readForm(base);
+    if(!e.value){it.syllabus=ix?resolveSyl($('#'+sel[ix-1]).value||''):null}else it.syllabus=resolveSyl(e.value)||{id:e.value,subject:e.value};stash(it);rerenderEditor(it)}});
+  preview();
+}
+let editing=null, scratch={};
+const currentBase=()=>{const g=Q[pos];const id=view==='queue'&&g&&g.type==='i'?g.ref:editing;return id?(scratch[id]||item(id)):null};
+const stash=it=>{scratch[it.id]=it};
+function rerenderEditor(it){const box=$('#ed');const act=box.querySelector('.actions');box.innerHTML=editor(it);if(act)box.appendChild(act);bindEditor();rebindActions()}
+function rebindActions(){if(view==='queue')bindQ();else bindModal()}
+function saveItem(id){const base=scratch[id]||item(id);const it=readForm(base);delete scratch[id];
+  const ai=E.added.findIndex(a=>a.id===id);if(ai>=0)E.added[ai]=it;else E.items[id]=it;persist()}
+function secEditor(s){if(!s)return '';return `<label>${t('sectitle')}</label><input type=text id=f-stitle value="${esc(s.title)}">${srcFields(s.source)}`}
+function saveSection(id){const s=sec(id);const ty=$('#f-stype').value;const src={type:ty,label:$('#f-stitle').value};
+  if(ty==='board'){src.board=$('#f-board').value||null;src.year=Number($('#f-year').value)||null}
+  if(ty==='school'){src.school=$('#f-school').value.trim()||null;src.year=Number($('#f-year').value)||null}
+  if(ty==='model_test')src.name=$('#f-school').value.trim()||null;
+  E.sections[id]={title:$('#f-stitle').value,source:src,reviewed:true};persist()}
+
+/* ---------- all items / editor outside the queue ---------- */
+function itemHtml(it){
+  let h=`<div><b>${esc(it.number?N(it.number)+'.':'')}</b> <span class=mut small>[${esc(it.kind)}] ${esc(it.id||'')}</span>`;
+  const s=it.source;if(s&&s.type&&s.type!=='unknown')h+=` <span class="pill info">${esc(s.type==='board'?(s.board||'')+' '+(s.year?N(s.year):''):(s.school||s.name||s.label||''))}</span>`;
+  const y=it.syllabus;if(y&&y.chapter)h+=` <span class="pill mut">${esc(N(y.chapter.no)+'. '+y.chapter.name+(y.topic?' › '+y.topic:'')+(y.subtopic?' › '+y.subtopic:''))}</span>`;
+  h+='</div><div class=item>';
+  if(it.kind==='mcq'){h+=esc(it.stem||'');(it.statements||[]).forEach(x=>h+=`<div class=o>${esc(x)}</div>`);for(const[k,v]of Object.entries(it.options||{}))h+=`<div class=o>(${k}) ${esc(v)}</div>`;if(it.answer)h+=`<div class=mut>${t('answer')}: ${esc(it.answer)}</div>`}
+  else if(it.kind==='creative'){h+=esc(it.stem||it.text||'');for(const p of it.parts||[])h+=`<div class=o>${esc(p.label)}. ${esc(p.text)} <span class=mut>(${esc(N(p.marks??''))})</span></div>`}
+  else if(it.kind==='answer_key')h+=Object.entries(it.answers||{}).map(([a,b])=>N(a)+'→'+b).join('  ');
+  else h+=esc(it.text||'');
+  if(it.explanation)h+=`<div class=mut style="margin-top:6px"><b>${t('explanation')}:</b> ${esc(it.explanation)}</div>`;
+  if(it.figure&&it.figure.path)h+=`<div><img src="${esc(it.figure.path)}" style="max-width:260px;margin-top:6px" onclick="big(this.src)" alt=""></div>`;
+  return h+'</div>';
+}
+function renderItems(){
+  const pages=[...new Set(allItems().map(i=>i.page))].sort((a,b)=>a-b);
+  const f=renderItems.f||(renderItems.f={q:'',sec:'',pg:'',kind:'',fm:false});
+  let h=`<div class=bar><input id=q placeholder="${t('search')}" value="${esc(f.q)}"><select id=fs><option value="">${t('allsec')}</option>${(D.sections||[]).map(s=>`<option value=${s.id} ${f.sec===s.id?'selected':''}>${esc(sec(s.id).title)}</option>`).join('')}</select>
+   <select id=fp><option value="">${t('allpages')}</option>${pages.map(p=>`<option ${String(p)===f.pg?'selected':''}>${p}</option>`).join('')}</select>
+   <select id=fk><option value="">${t('allkinds')}</option>${KINDS.map(k=>`<option ${f.kind===k?'selected':''}>${k}</option>`).join('')}</select></div>`;
+  const L2=allItems().filter(i=>(f.kind?i.kind===f.kind:!['front_matter','header','footer','section_heading'].includes(i.kind))&&(!f.sec||i.section===f.sec)&&(!f.pg||String(i.page)===f.pg)&&(!f.q||JSON.stringify(i).toLowerCase().includes(f.q.toLowerCase())));
+  h+=`<div class=mut style="margin-bottom:8px">${N(L2.length)}</div>`+L2.slice(0,400).map(it=>{const open=(it.issue_ids||[]).some(x=>!E.status[x]);
+    return `<div class="card ${it.reviewed?'fixed':open?'flag':''}"><div style="display:flex;gap:10px"><div style="flex:1">${itemHtml(it)}</div><div><button class=ghost data-ed="${esc(it.id)}">${t('edit')}</button></div></div>
+    ${it.crop?`<details><summary class="mut small">scan</summary><img src="${esc(it.crop)}" style="max-width:100%" onclick="big(this.src)" alt="" loading=lazy></details>`:''}</div>`}).join('');
+  $('#main').innerHTML=h;
+  const upd=()=>{f.q=$('#q').value;f.sec=$('#fs').value;f.pg=$('#fp').value;f.kind=$('#fk').value;renderItems();const q=$('#q');q.focus();q.setSelectionRange(q.value.length,q.value.length)};
+  $('#q').oninput=()=>{clearTimeout(upd.h);upd.h=setTimeout(upd,300)};['#fs','#fp','#fk'].forEach(s=>$(s).onchange=upd);
+  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>openEditor(b.dataset.ed)); typeset($('#main'));
+}
+function openEditor(id){view='edit';editing=id;const it=item(id);setNav();
+  $('#main').innerHTML=`<div class=grid><div><div class="card imgbox">${it.crop?`<img src="${esc(it.crop)}" onclick="big(this.src)" alt="">`:''}${regionCrop(it.tile_id)?`<div style="margin-top:8px"><button class=ghost onclick="big('${esc(regionCrop(it.tile_id))}')">${t('page')}</button></div>`:''}</div></div>
+  <div><div class=card id=ed>${editor(it)}<div class=actions><button class=pri id=sv>${t('save')}</button><button class=ghost id=cx>${t('items')}</button></div></div></div></div>`;
+  bindEditor();bindModal();typeset($('#main'))}
+function bindModal(){$('#sv').onclick=()=>{saveItem(editing);(item(editing).issue_ids||[]).forEach(x=>E.status[x]=E.status[x]||'fixed');persist();toast(t('saved'));view='items';setNav();renderItems()};
+  $('#cx').onclick=()=>{view='items';setNav();renderItems()}}
+
+/* ---------- sections ---------- */
+function renderSections(){
+  const cnt={};allItems().forEach(i=>{if(i.section&&(i.kind==='mcq'||i.kind==='creative'))cnt[i.section]=(cnt[i.section]||0)+1});
+  $('#main').innerHTML=`<div class=card><table><tr><th>#</th><th>${t('sectitle')}</th><th>${t('stype')}</th><th>${t('board')} / ${t('school')}</th><th>${t('year')}</th><th>${t('pages')}</th><th>${t('questions')}</th></tr>`+
+   (D.sections||[]).map(s0=>{const s=sec(s0.id),src=s.source||{};return `<tr><td>${esc(s.id)}</td><td>${esc(s.title)}</td><td class="${src.type==='unknown'?'warning':''}">${t((src.type||'unknown')+'_t')}</td>
+   <td>${esc(src.board||src.school||src.name||'')}</td><td>${src.year?N(src.year):''}</td><td>${N(s.pages[0])}–${N(s.pages[1])}</td><td>${N(cnt[s.id]||0)}</td></tr>`}).join('')+`</table></div>`;
+}
+
+/* ---------- export ---------- */
+function exportJSON(){
+  const out=JSON.parse(JSON.stringify(D)); const fixed=Object.values(E.status).filter(x=>x==='fixed').length, resolved=Object.values(E.status).filter(x=>x==='resolved').length;
+  out.sections=(out.sections||[]).map(s=>E.sections[s.id]?{...s,...E.sections[s.id]}:s);
+  const secSrc=Object.fromEntries(out.sections.map(s=>[s.id,s.source]));
+  out.items=out.items.map(i=>E.items[i.id]||i).filter(i=>!E.deleted[i.id]).concat(E.added.filter(i=>!E.deleted[i.id]));
+  for(const it of out.items){if((it.kind==='mcq'||it.kind==='creative')&&!it.source_tag&&!it.reviewed&&it.section&&E.sections[it.section])it.source={...secSrc[it.section]}}
+  out.items.sort((a,b)=>(a.page-b.page)||String(a.id).localeCompare(String(b.id)));
+  out.issues=out.issues.map(i=>E.status[i.id]?{...i,status:E.status[i.id]}:i);
+  out.job.reviewed={at:new Date().toISOString(),fixed,resolved,open:out.issues.filter(i=>i.status==='open').length};
+  const blob=new Blob([JSON.stringify(out,null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='result.reviewed.json';a.click();
+  if(WEB)fetch('reviewed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(out)}).catch(()=>{});
+}
+
+/* ---------- shell ---------- */
+let view='queue';
+function setNav(){['queue','items','sections'].forEach(v=>{const b=$('#nv-'+v);b.textContent=t(v);b.className=(view===v||(view==='edit'&&v==='items'))?'on':''});
+  $('#dl').textContent=t('download');$('#lang').textContent=t('lang');document.documentElement.lang=lang==='bn'?'bn':'en';
+  const e=D.issues.filter(i=>i.severity==='error').length,w=D.issues.filter(i=>i.severity==='warning').length;
+  const f=Object.values(E.status).filter(x=>x==='fixed').length,r=Object.values(E.status).filter(x=>x==='resolved').length;
+  $('#title').textContent=(D.job.tag||D.job.id)+(D.job.subject?' · '+D.job.subject.level+' '+D.job.subject.name:'');
+  $('#stats').innerHTML=`${N(D.job.pages)} ${t('pages')} · ${N(allItems().filter(i=>i.kind==='mcq'||i.kind==='creative').length)} ${t('questions')} · <span class=error>${N(e)} ${t('errors')}</span> · <span class=warning>${N(w)} ${t('warnings')}</span> · ${N(f)} ${t('fixedn')} · ${N(r)} ${t('resolvedn')}`}
+function render(){setNav();if(view==='queue')renderQueue();else if(view==='items')renderItems();else if(view==='sections')renderSections();else openEditor(editing)}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+$('#lang').onclick=()=>{lang=lang==='bn'?'en':'bn';localStorage.setItem('banglaocr-lang',lang);render()};
+$('#dl').onclick=exportJSON;
+loadServer().then(render);
+</script></body></html>

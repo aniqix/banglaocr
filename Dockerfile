@@ -8,6 +8,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY --chown=app banglaocr ./banglaocr
 COPY --chown=app ocr.py .
+COPY --chown=app syllabus ./syllabus
 USER app
 EXPOSE 7860
 CMD ["sh", "-c", "python ocr.py web --host 0.0.0.0 --port ${PORT}"]

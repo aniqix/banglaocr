@@ -40,8 +40,13 @@ JOIN['¡'] = '্ব'; CONJ.pop('¡', None)
 CONJ.update({'Í':'ত','š':'ন্','å':'ভ্র','¢':'ভ','ï':'শু','é':'ষ্ক','Œ':'ক্র','Ä':'ঞ্জ','í':'ল্প','§':'ম','±':'ক্ট','Ï':'দ্দ','È':'ণ্ট','×':'দ্ধ','Æ':'ট্ট','µ':'ক্র'})
 CONS['‹'] = 'ক'; JOIN.pop('‹', None)
 JOIN.update({'¦':'্ব','¥':'্ম'}); CONJ.pop('¥', None); CONJ.pop('¦', None)
+# Fixes confirmed on the Newton demo PDFs (Mathematics/Physics, 2026-12): la-phala, ksa ligature, ru-kar
+JOIN.update({'ø':'্ল', '¬':'্ল'}); CONJ.pop('ø', None)
+CONJ['·'] = 'ক্স'
+KAR['ƒ'] = 'ূ'
+CONJ.update({'ß':'প্ত', '½':'ঙ্গ', '²':'ক্ষ্ম', 'ò':'ষ্ণ', 'Â':'ঞ্চ', 'ë':'ল্ট', 'Ü':'ন্ধ', 'ð':'শ্চ', 'ä':'ব্ধ', '°':'ক্ক'}); JOIN.pop('²', None)
 # codes whose mapping was confirmed against the real pages; the rest are best-effort guesses
-VERIFIED = set("ÿ³ÎËÁØÛûÐóô¯’‘¤›®¸¼÷ø¡…‚^æúŠ„~©¨ªÖœ”Íšå¢ïéŒÄí§±ÏÈ×Æµ¦¥‹") | set(CONS) | set(VOW) | set(KAR) | set(PRE)
+VERIFIED = set("ÿ³ÎËÁØÛûÐóô¯’‘¤›®¸¼÷ø¡…‚^æúŠ„~©¨ªÖœ”Íšå¢ïéŒÄí§±ÏÈ×Æµ¦¥‹·¬ƒß½²òÂëÜðä°ÒÓÔÕ") | set(CONS) | set(VOW) | set(KAR) | set(PRE)
 PUNCT = {'|':'।','\\':'৳','`':'দ'}
 DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 VSIGNS = set("ািীুূৃেৈোৌৗ")
@@ -110,6 +115,6 @@ def convert(s: str, digits: bool = True):
             out.append(c); i += 1
     t = "".join(out)
     t = re.sub('ঁ([ািীুূৃেৈোৌ])', r'\1ঁ', t)
-    t = t.replace('অা', 'আ').replace('েো', 'ো')
+    t = t.replace('অা', 'আ').replace('েো', 'ো').replace('ৈা', 'ো').replace('ৈৗ', 'ৌ')   # some fonts use the ৈ glyph as a second ে
     t = re.sub('ে(া|ৗ)', lambda m: 'ো' if m.group(1) == 'া' else 'ৌ', t)
     return t, sorted(unknown)
