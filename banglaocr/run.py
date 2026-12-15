@@ -114,8 +114,12 @@ def run(pdf, out_root="out", engine="auto", model=None, tag=None, pages=None, wo
     if engine in ("tesseract", "text"): log("NOTE: offline mode. Results are best-effort and every item is flagged for review.")
 
     results = {}
+    fatal = []
     def work(t):
+        if fatal: return t["id"], None, "skipped: " + fatal[0][:200]
         try: return t["id"], read_tile(eng, t, engine, mname, cache_dir, use_hint), None
+        except E.FatalEngineError as e:
+            fatal.append(str(e)); return t["id"], None, f"{e}"[:300]
         except Exception as e: return t["id"], None, f"{type(e).__name__}: {e}"[:300]
     with cf.ThreadPoolExecutor(max_workers=workers if engine in ("claude", "gemini") else 1) as ex:
         for k, (tid, res, err) in enumerate(ex.map(work, tiles), 1):
@@ -123,6 +127,8 @@ def run(pdf, out_root="out", engine="auto", model=None, tag=None, pages=None, wo
             if progress: progress("reading", k, len(tiles))
             log(f"[{k}/{len(tiles)}] {tid}: " + (f"FAILED {err}" if err else f"{len(res[0].get('items', []))} items{' (cached)' if res[1] else ''}"))
 
+    if fatal:
+        log(f"\nSTOPPED: the {engine} engine cannot work, so the remaining regions were skipped.\n{fatal[0]}\nRun 'python ocr.py doctor' after fixing it.")
     items, counters = [], {}
     for t in tiles:
         res, err = results[t["id"]]

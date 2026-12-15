@@ -17,8 +17,12 @@ def doctor(a):
         except Exception as e: print("  --   could not list tesseract languages:", e)
     from . import engines as E
     print("API keys")
-    print("  " + ("OK   " if os.environ.get("ANTHROPIC_API_KEY") else "--   ") + "ANTHROPIC_API_KEY")
-    print("  " + ("OK   " if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") else "--   ") + "GEMINI_API_KEY")
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+        v = os.environ.get(name) or (os.environ.get("GOOGLE_API_KEY") if name == "GEMINI_API_KEY" else None)
+        if not v: print(f"  --   {name} not set")
+        elif not E.real_key(name) and not E.real_key("GOOGLE_API_KEY" if name == "GEMINI_API_KEY" else name):
+            print(f"  --   {name} looks like a placeholder, ignored (remove it: Remove-Item Env:{name})")
+        else: print(f"  OK   {name} set")
     eng = a.engine if a.engine != "auto" else E.pick_auto()
     if eng in ("claude", "gemini"):
         print(f"Live test of engine '{eng}' ...")

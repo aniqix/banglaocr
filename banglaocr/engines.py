@@ -31,6 +31,10 @@ SCHEMA = """Schema:
 bbox values are integers 0-1000 relative to THIS image (x0,y0 top-left). "options" only for mcq. "parts" only for creative (marks = the printed number at the right edge). "answers" only for answer_key (the উত্তরমালা table: question number -> option letter). One item per question / per explanation block / per table."""
 
 
+class FatalEngineError(Exception):
+    """The engine cannot work at all (bad/missing API key, no access, unknown model). Retrying other regions is pointless."""
+
+
 def _png(img, max_side=2000):
     h, w = img.shape[:2]
     s = min(1.0, max_side / max(h, w))
@@ -65,15 +69,20 @@ class Claude:
             {"type": "text", "text": user_prompt(hint, kind)}]}]
         last = None
         for attempt in range(2):
-            r = self.client.messages.create(model=self.model, max_tokens=8000, system=SYSTEM, messages=msg)
+            r = self._create(model=self.model, max_tokens=8000, system=SYSTEM, messages=msg)
             txt = "".join(b.text for b in r.content if b.type == "text")
             try: return parse_json(txt)
             except Exception as e:
                 last = e
                 msg = msg + [{"role": "assistant", "content": txt}, {"role": "user", "content": "That was not valid JSON. Reply again with ONLY the JSON object."}]
         raise ValueError(f"model returned invalid JSON twice: {last}")
+    def _create(self, **kw):
+        import anthropic
+        try: return self.client.messages.create(**kw)
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
+            raise FatalEngineError(f"Claude rejected the request ({type(e).__name__}): {e}. Check ANTHROPIC_API_KEY and --model.") from e
     def ping(self):
-        r = self.client.messages.create(model=self.model, max_tokens=20, messages=[{"role": "user", "content": "Reply with the single word OK"}])
+        r = self._create(model=self.model, max_tokens=20, messages=[{"role": "user", "content": "Reply with the single word OK"}])
         return "".join(b.text for b in r.content if b.type == "text").strip()
 
 
@@ -84,7 +93,7 @@ class Gemini:
         self.model = model or os.environ.get("BANGLAOCR_GEMINI_MODEL", "gemini-2.5-flash")
         self.key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     def _post(self, parts):
-        import urllib.request
+        import urllib.request, urllib.error
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         body = json.dumps({"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": [{"role": "user", "parts": parts}],
                            "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 16000}}).encode()
@@ -94,6 +103,12 @@ class Gemini:
                 with urllib.request.urlopen(req, timeout=180) as r:
                     d = json.load(r)
                 return "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"])
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", "replace")[:400]
+                if e.code in (400, 401, 403, 404):
+                    raise FatalEngineError(f"Gemini rejected the request (HTTP {e.code}): {detail}. Check GEMINI_API_KEY and --model.") from e
+                if attempt == 4: raise RuntimeError(f"Gemini HTTP {e.code}: {detail}") from e
+                time.sleep(2 ** attempt)
             except Exception as e:
                 if attempt == 4: raise
                 time.sleep(2 ** attempt)
@@ -134,7 +149,13 @@ def make(name, model=None):
     raise ValueError(name)
 
 
+def real_key(name):
+    """The key in env var `name`, or '' if it is missing or an obvious placeholder such as 'sk-ant-...'."""
+    v = (os.environ.get(name) or "").strip()
+    return "" if not v or "..." in v or "<" in v or len(v) < 20 else v
+
+
 def pick_auto():
-    if os.environ.get("ANTHROPIC_API_KEY"): return "claude"
-    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"): return "gemini"
+    if real_key("ANTHROPIC_API_KEY"): return "claude"
+    if real_key("GEMINI_API_KEY") or real_key("GOOGLE_API_KEY"): return "gemini"
     return None

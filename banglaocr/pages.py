@@ -194,9 +194,10 @@ def layout(img, n_cols="auto", bands=True, max_h=1300):
     for ci, (a, b) in enumerate(split_columns(img, (top, bot), n_cols)):
         regions.append(dict(kind="body", col=ci + 1, box=(a, top, b, bot)))
     if foot_start: regions.append(dict(kind="footer", col=0, box=(0, bot, w, h)))
-    out = []
+    out, used = [], {}
     for r in regions:
         tiles = split_tiles(img, r["box"], max_h) if r["kind"] == "body" else [(r["box"][1], r["box"][3])]
-        for ti, (ya, yb) in enumerate(tiles):
+        for ya, yb in tiles:
+            ti = used.get(r["col"], 0); used[r["col"]] = ti + 1     # header and footer share col 0: number tiles per column so ids stay unique
             out.append(dict(kind=r["kind"], col=r["col"], tile=ti, box=(r["box"][0], ya, r["box"][2], yb)))
     return out
